@@ -1,0 +1,383 @@
+syntax = "proto3";
+
+package notifier.v1;
+
+option go_package = "github.com/minisource/notifier/proto/notifier/v1;notifierv1";
+
+import "google/protobuf/timestamp.proto";
+
+// NotificationService provides notification management APIs
+service NotificationService {
+  // Create a single notification
+  rpc CreateNotification(CreateNotificationRequest) returns (CreateNotificationResponse);
+  
+  // Create multiple notifications in batch
+  rpc CreateBatchNotifications(CreateBatchNotificationsRequest) returns (CreateBatchNotificationsResponse);
+  
+  // Get notifications for a user
+  rpc GetUserNotifications(GetUserNotificationsRequest) returns (GetUserNotificationsResponse);
+  
+  // Get unread notifications for a user
+  rpc GetUnreadNotifications(GetUnreadNotificationsRequest) returns (GetUnreadNotificationsResponse);
+  
+  // Mark a notification as read
+  rpc MarkAsRead(MarkAsReadRequest) returns (MarkAsReadResponse);
+  
+  // Get notification by ID
+  rpc GetNotification(GetNotificationRequest) returns (GetNotificationResponse);
+  
+  // Send SMS (legacy support)
+  rpc SendSMS(SendSMSRequest) returns (SendSMSResponse);
+  
+  // Send Email
+  rpc SendEmail(SendEmailRequest) returns (SendEmailResponse);
+  
+  // Stream notifications (real-time)
+  rpc StreamNotifications(StreamNotificationsRequest) returns (stream Notification);
+}
+
+// TemplateService provides notification template management
+service TemplateService {
+  // Create a notification template
+  rpc CreateTemplate(CreateTemplateRequest) returns (CreateTemplateResponse);
+  
+  // Get template by ID
+  rpc GetTemplate(GetTemplateRequest) returns (GetTemplateResponse);
+  
+  // Get all templates
+  rpc GetAllTemplates(GetAllTemplatesRequest) returns (GetAllTemplatesResponse);
+  
+  // Update a template
+  rpc UpdateTemplate(UpdateTemplateRequest) returns (UpdateTemplateResponse);
+  
+  // Delete a template
+  rpc DeleteTemplate(DeleteTemplateRequest) returns (DeleteTemplateResponse);
+}
+
+// PreferenceService provides user notification preferences management
+service PreferenceService {
+  // Get user preferences
+  rpc GetUserPreferences(GetUserPreferencesRequest) returns (GetUserPreferencesResponse);
+  
+  // Update user preference
+  rpc UpdatePreference(UpdatePreferenceRequest) returns (UpdatePreferenceResponse);
+}
+
+// Notification types
+enum NotificationType {
+  NOTIFICATION_TYPE_UNSPECIFIED = 0;
+  NOTIFICATION_TYPE_SMS = 1;
+  NOTIFICATION_TYPE_EMAIL = 2;
+  NOTIFICATION_TYPE_PUSH = 3;
+  NOTIFICATION_TYPE_IN_APP = 4;
+}
+
+// Notification status
+enum NotificationStatus {
+  NOTIFICATION_STATUS_UNSPECIFIED = 0;
+  NOTIFICATION_STATUS_PENDING = 1;
+  NOTIFICATION_STATUS_SENDING = 2;
+  NOTIFICATION_STATUS_SENT = 3;
+  NOTIFICATION_STATUS_FAILED = 4;
+  NOTIFICATION_STATUS_RETRYING = 5;
+  NOTIFICATION_STATUS_CANCELED = 6;
+}
+
+// Notification priority
+enum NotificationPriority {
+  NOTIFICATION_PRIORITY_UNSPECIFIED = 0;
+  NOTIFICATION_PRIORITY_LOW = 1;
+  NOTIFICATION_PRIORITY_NORMAL = 2;
+  NOTIFICATION_PRIORITY_HIGH = 3;
+  NOTIFICATION_PRIORITY_URGENT = 4;
+}
+
+// Notification message
+message Notification {
+  string id = 1;
+  string user_id = 2;
+  NotificationType type = 3;
+  NotificationStatus status = 4;
+  NotificationPriority priority = 5;
+  
+  string recipient_email = 6;
+  string recipient_phone = 7;
+  string recipient_id = 8;
+  
+  string subject = 9;
+  string body = 10;
+  string metadata = 11;
+  
+  string template_id = 12;
+  
+  int32 retry_count = 13;
+  int32 max_retries = 14;
+  
+  string error_message = 15;
+  string provider = 16;
+  string provider_msg_id = 17;
+  
+  google.protobuf.Timestamp scheduled_at = 18;
+  google.protobuf.Timestamp sent_at = 19;
+  google.protobuf.Timestamp read_at = 20;
+  google.protobuf.Timestamp created_at = 21;
+  google.protobuf.Timestamp updated_at = 22;
+}
+
+// Create notification request
+message CreateNotificationRequest {
+  string user_id = 1;
+  NotificationType type = 2;
+  NotificationPriority priority = 3;
+  
+  string recipient_email = 4;
+  string recipient_phone = 5;
+  string recipient_id = 6;
+  
+  string subject = 7;
+  string body = 8;
+  map<string, string> metadata = 9;
+  
+  string template_id = 10;
+  google.protobuf.Timestamp scheduled_at = 11;
+}
+
+// Create notification response
+message CreateNotificationResponse {
+  string notification_id = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+// Create batch notifications request
+message CreateBatchNotificationsRequest {
+  repeated CreateNotificationRequest notifications = 1;
+}
+
+// Create batch notifications response
+message CreateBatchNotificationsResponse {
+  int32 success_count = 1;
+  int32 failed_count = 2;
+  repeated string success_ids = 3;
+  repeated string error_messages = 4;
+}
+
+// Get user notifications request
+message GetUserNotificationsRequest {
+  string user_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+// Get user notifications response
+message GetUserNotificationsResponse {
+  repeated Notification notifications = 1;
+  int64 total = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+  int32 total_pages = 5;
+}
+
+// Get unread notifications request
+message GetUnreadNotificationsRequest {
+  string user_id = 1;
+  int32 page = 2;
+  int32 page_size = 3;
+}
+
+// Get unread notifications response
+message GetUnreadNotificationsResponse {
+  repeated Notification notifications = 1;
+  int64 total = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+  int32 total_pages = 5;
+}
+
+// Mark as read request
+message MarkAsReadRequest {
+  string notification_id = 1;
+}
+
+// Mark as read response
+message MarkAsReadResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// Get notification request
+message GetNotificationRequest {
+  string notification_id = 1;
+}
+
+// Get notification response
+message GetNotificationResponse {
+  Notification notification = 1;
+}
+
+// Send SMS request
+// For template-based providers (like Kavenegar), use template + tokens instead of body
+// Example tokens: {"token": "123456", "token2": "order_amount", "token3": "status"}
+message SendSMSRequest {
+  string to = 1;
+  string phone_number = 2;
+  string body = 3;  // Used as primary token if tokens map is empty
+  string template = 4;  // Template name e.g., "verify", "orderPlaced", "paymentSuccess"
+  map<string, string> tokens = 5;  // Token values: token, token2, token3, token10, token20
+}
+
+// Send SMS response
+message SendSMSResponse {
+  bool success = 1;
+  string message = 2;
+  string message_id = 3;
+}
+
+// Send email request
+message SendEmailRequest {
+  string to = 1;
+  string subject = 2;
+  string body = 3;
+  string template_id = 4;
+  map<string, string> variables = 5;
+}
+
+// Send email response
+message SendEmailResponse {
+  bool success = 1;
+  string message = 2;
+  string message_id = 3;
+}
+
+// Stream notifications request
+message StreamNotificationsRequest {
+  string user_id = 1;
+}
+
+// Template message
+message Template {
+  string id = 1;
+  string name = 2;
+  NotificationType type = 3;
+  string subject = 4;
+  string body = 5;
+  string description = 6;
+  repeated string variables = 7;
+  string provider = 8;
+  string provider_template = 9;
+  bool is_active = 10;
+  google.protobuf.Timestamp created_at = 11;
+  google.protobuf.Timestamp updated_at = 12;
+}
+
+// Create template request
+message CreateTemplateRequest {
+  string name = 1;
+  NotificationType type = 2;
+  string subject = 3;
+  string body = 4;
+  string description = 5;
+  repeated string variables = 6;
+  string provider = 7;
+  string provider_template = 8;
+}
+
+// Create template response
+message CreateTemplateResponse {
+  string template_id = 1;
+  bool success = 2;
+  string message = 3;
+}
+
+// Get template request
+message GetTemplateRequest {
+  string template_id = 1;
+}
+
+// Get template response
+message GetTemplateResponse {
+  Template template = 1;
+}
+
+// Get all templates request
+message GetAllTemplatesRequest {
+  int32 page = 1;
+  int32 page_size = 2;
+}
+
+// Get all templates response
+message GetAllTemplatesResponse {
+  repeated Template templates = 1;
+  int64 total = 2;
+  int32 page = 3;
+  int32 page_size = 4;
+}
+
+// Update template request
+message UpdateTemplateRequest {
+  string template_id = 1;
+  string name = 2;
+  NotificationType type = 3;
+  string subject = 4;
+  string body = 5;
+  string description = 6;
+  repeated string variables = 7;
+  string provider = 8;
+  string provider_template = 9;
+}
+
+// Update template response
+message UpdateTemplateResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// Delete template request
+message DeleteTemplateRequest {
+  string template_id = 1;
+}
+
+// Delete template response
+message DeleteTemplateResponse {
+  bool success = 1;
+  string message = 2;
+}
+
+// Preference message
+message Preference {
+  string id = 1;
+  string user_id = 2;
+  NotificationType type = 3;
+  bool is_enabled = 4;
+  bool allow_instant = 5;
+  bool allow_digest = 6;
+  string digest_frequency = 7;
+  map<string, bool> category_settings = 8;
+}
+
+// Get user preferences request
+message GetUserPreferencesRequest {
+  string user_id = 1;
+}
+
+// Get user preferences response
+message GetUserPreferencesResponse {
+  repeated Preference preferences = 1;
+}
+
+// Update preference request
+message UpdatePreferenceRequest {
+  string user_id = 1;
+  NotificationType type = 2;
+  bool is_enabled = 3;
+  bool allow_instant = 4;
+  bool allow_digest = 5;
+  string digest_frequency = 6;
+  map<string, bool> category_settings = 7;
+}
+
+// Update preference response
+message UpdatePreferenceResponse {
+  bool success = 1;
+  string message = 2;
+}
