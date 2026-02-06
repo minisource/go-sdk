@@ -10,7 +10,7 @@ require (
 	github.com/google/uuid v1.6.0
 	github.com/minisource/go-common v0.0.4-0.20250402190339-caa3304676a9
 	google.golang.org/grpc v1.78.0
-	google.golang.org/protobuf v1.36.10
+	google.golang.org/protobuf v1.36.11
 )
 
 require (
