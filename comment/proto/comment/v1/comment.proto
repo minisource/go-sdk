@@ -1,0 +1,160 @@
+syntax = "proto3";
+
+package comment.v1;
+
+option go_package = "github.com/minisource/go-sdk/comment/proto/comment/v1;commentv1";
+
+import "google/protobuf/timestamp.proto";
+import "google/protobuf/empty.proto";
+
+// CommentService provides gRPC APIs for managing comments
+service CommentService {
+  // CreateComment creates a new comment
+  rpc CreateComment(CreateCommentRequest) returns (Comment);
+  
+  // GetComment retrieves a comment by ID
+  rpc GetComment(GetCommentRequest) returns (Comment);
+  
+  // UpdateComment updates an existing comment
+  rpc UpdateComment(UpdateCommentRequest) returns (Comment);
+  
+  // DeleteComment deletes a comment
+  rpc DeleteComment(DeleteCommentRequest) returns (google.protobuf.Empty);
+  
+  // ListComments lists comments for an entity
+  rpc ListComments(ListCommentsRequest) returns (ListCommentsResponse);
+  
+  // GetReplies gets replies to a comment
+  rpc GetReplies(GetRepliesRequest) returns (ListCommentsResponse);
+  
+  // AddReaction adds a reaction to a comment
+  rpc AddReaction(AddReactionRequest) returns (google.protobuf.Empty);
+  
+  // RemoveReaction removes a reaction from a comment
+  rpc RemoveReaction(RemoveReactionRequest) returns (google.protobuf.Empty);
+  
+  // GetCommentCount gets the comment count for an entity
+  rpc GetCommentCount(GetCommentCountRequest) returns (CommentCountResponse);
+}
+
+// Comment represents a comment entity
+message Comment {
+  string id = 1;
+  string tenant_id = 2;
+  string entity_type = 3;
+  string entity_id = 4;
+  string content = 5;
+  string author_id = 6;
+  string author_name = 7;
+  string author_avatar = 8;
+  string parent_id = 9;
+  int32 depth = 10;
+  repeated string mentions = 11;
+  repeated Attachment attachments = 12;
+  map<string, int32> reactions = 13;
+  int32 reply_count = 14;
+  bool is_edited = 15;
+  bool is_deleted = 16;
+  google.protobuf.Timestamp created_at = 17;
+  google.protobuf.Timestamp updated_at = 18;
+}
+
+// Attachment represents a file attachment
+message Attachment {
+  string id = 1;
+  string filename = 2;
+  string url = 3;
+  string content_type = 4;
+  int64 size = 5;
+}
+
+// CreateCommentRequest is the request for creating a comment
+message CreateCommentRequest {
+  string tenant_id = 1;
+  string entity_type = 2;
+  string entity_id = 3;
+  string content = 4;
+  string author_id = 5;
+  string author_name = 6;
+  string author_avatar = 7;
+  string parent_id = 8;
+  repeated Attachment attachments = 9;
+}
+
+// GetCommentRequest is the request for getting a comment
+message GetCommentRequest {
+  string tenant_id = 1;
+  string id = 2;
+}
+
+// UpdateCommentRequest is the request for updating a comment
+message UpdateCommentRequest {
+  string tenant_id = 1;
+  string id = 2;
+  string content = 3;
+  repeated Attachment attachments = 4;
+}
+
+// DeleteCommentRequest is the request for deleting a comment
+message DeleteCommentRequest {
+  string tenant_id = 1;
+  string id = 2;
+  bool hard_delete = 3;
+}
+
+// ListCommentsRequest is the request for listing comments
+message ListCommentsRequest {
+  string tenant_id = 1;
+  string entity_type = 2;
+  string entity_id = 3;
+  string parent_id = 4;
+  int32 page = 5;
+  int32 per_page = 6;
+  string sort_by = 7;
+  string sort_order = 8;
+}
+
+// ListCommentsResponse is the response for listing comments
+message ListCommentsResponse {
+  repeated Comment comments = 1;
+  int64 total = 2;
+  int32 page = 3;
+  int32 per_page = 4;
+  int32 total_pages = 5;
+}
+
+// GetRepliesRequest is the request for getting replies
+message GetRepliesRequest {
+  string tenant_id = 1;
+  string parent_id = 2;
+  int32 page = 3;
+  int32 per_page = 4;
+}
+
+// AddReactionRequest is the request for adding a reaction
+message AddReactionRequest {
+  string tenant_id = 1;
+  string comment_id = 2;
+  string user_id = 3;
+  string reaction_type = 4;
+}
+
+// RemoveReactionRequest is the request for removing a reaction
+message RemoveReactionRequest {
+  string tenant_id = 1;
+  string comment_id = 2;
+  string user_id = 3;
+  string reaction_type = 4;
+}
+
+// GetCommentCountRequest is the request for getting comment count
+message GetCommentCountRequest {
+  string tenant_id = 1;
+  string entity_type = 2;
+  string entity_id = 3;
+}
+
+// CommentCountResponse is the response for getting comment count
+message CommentCountResponse {
+  int64 count = 1;
+}

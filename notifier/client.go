@@ -237,7 +237,7 @@ func (c *Client) SendSMSWithData(ctx context.Context, req *SMSRequest) (string, 
 	
 	// Explicitly set the Tokens field by creating a new map and copying values
 	// This ensures proper initialization and avoids any reference issues
-	if req.Data != nil && len(req.Data) > 0 {
+	if len(req.Data) > 0 {
 		grpcReq.Tokens = make(map[string]string, len(req.Data))
 		for k, v := range req.Data {
 			grpcReq.Tokens[k] = v

@@ -234,3 +234,50 @@ func (c *Client) IsHealthy(ctx context.Context) bool {
 
 	return resp.StatusCode == http.StatusOK
 }
+
+// TokenValidationResult implements go-common middleware.TokenValidator interface
+type TokenValidationResult struct {
+	Valid       bool
+	ClientID    string
+	ServiceName string
+	TenantID    string
+	UserID      string
+	Scopes      []string
+	ExpiresAt   time.Time
+}
+
+// ValidateTokenRemote validates a token and returns result compatible with go-common middleware
+// This implements the middleware.TokenValidator interface for use with RemoteServiceAuthMiddleware
+func (c *Client) ValidateTokenRemote(ctx context.Context, token string) (*TokenValidationResult, error) {
+	resp, err := c.ValidateToken(ctx, token)
+	if err != nil {
+		return nil, err
+	}
+
+	if !resp.Valid {
+		return &TokenValidationResult{Valid: false}, nil
+	}
+
+	return &TokenValidationResult{
+		Valid:       resp.Valid,
+		ClientID:    resp.ClientID,
+		ServiceName: resp.ServiceName,
+		Scopes:      resp.Scopes,
+		ExpiresAt:   time.Unix(resp.ExpiresAt, 0),
+	}, nil
+}
+
+// AsTokenValidator returns a TokenValidator adapter for go-common RemoteServiceAuthMiddleware
+func (c *Client) AsTokenValidator() TokenValidatorAdapter {
+	return TokenValidatorAdapter{client: c}
+}
+
+// TokenValidatorAdapter adapts Client to the middleware.TokenValidator interface
+type TokenValidatorAdapter struct {
+	client *Client
+}
+
+// ValidateToken implements middleware.TokenValidator interface
+func (a TokenValidatorAdapter) ValidateToken(ctx context.Context, token string) (interface{}, error) {
+	return a.client.ValidateTokenRemote(ctx, token)
+}
