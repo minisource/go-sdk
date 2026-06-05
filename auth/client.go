@@ -95,8 +95,12 @@ type TokenValidationResponse struct {
 	Valid       bool     `json:"valid"`
 	ClientID    string   `json:"clientId"`
 	ServiceName string   `json:"serviceName"`
+	UserID      string   `json:"userId"`
+	Roles       []string `json:"roles"`
+	Permissions []string `json:"permissions"`
 	Scopes      []string `json:"scopes"`
 	ExpiresAt   int64    `json:"expiresAt"`
+	TokenType   string   `json:"tokenType"`
 }
 
 // Authenticate authenticates the service and returns a token
@@ -162,7 +166,7 @@ func (c *Client) ValidateToken(ctx context.Context, token string) (*TokenValidat
 		"Authorization": "Bearer " + token,
 	}
 
-	resp, err := c.httpClient.Get(ctx, "/api/v1/service/validate", headers)
+	resp, err := c.httpClient.Get(ctx, "/api/v1/tokens/validate", headers)
 	if err != nil {
 		return nil, fmt.Errorf("failed to validate token: %w", err)
 	}
@@ -258,10 +262,15 @@ func (c *Client) ValidateTokenRemote(ctx context.Context, token string) (*TokenV
 		return &TokenValidationResult{Valid: false}, nil
 	}
 
+	userID := resp.UserID
+	if userID == "" {
+		userID = resp.ClientID
+	}
 	return &TokenValidationResult{
 		Valid:       resp.Valid,
 		ClientID:    resp.ClientID,
 		ServiceName: resp.ServiceName,
+		UserID:      userID,
 		Scopes:      resp.Scopes,
 		ExpiresAt:   time.Unix(resp.ExpiresAt, 0),
 	}, nil

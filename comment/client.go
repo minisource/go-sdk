@@ -2,6 +2,7 @@ package comment
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -65,6 +66,37 @@ func NewClient(config ClientConfig) *Client {
 	}
 }
 
+type apiResponse[T any] struct {
+	Success bool `json:"success"`
+	Data    T    `json:"data"`
+}
+
+func decodeAPIResponse[T any](resp *httpclient.Response, okCodes ...int) (T, error) {
+	var zero T
+	if len(okCodes) == 0 {
+		okCodes = []int{http.StatusOK}
+	}
+	ok := false
+	for _, code := range okCodes {
+		if resp.StatusCode == code {
+			ok = true
+			break
+		}
+	}
+	if !ok {
+		return zero, fmt.Errorf("unexpected status %d: %s", resp.StatusCode, string(resp.Body))
+	}
+	var wrapped apiResponse[T]
+	if err := json.Unmarshal(resp.Body, &wrapped); err == nil && wrapped.Success {
+		return wrapped.Data, nil
+	}
+	var direct T
+	if err := json.Unmarshal(resp.Body, &direct); err != nil {
+		return zero, fmt.Errorf("failed to parse response: %w", err)
+	}
+	return direct, nil
+}
+
 // getAuthHeaders returns headers with authorization token
 func (c *Client) getAuthHeaders(ctx context.Context) (map[string]string, error) {
 	headers := make(map[string]string)
@@ -90,15 +122,10 @@ func (c *Client) Create(ctx context.Context, req CreateCommentRequest) (*Comment
 		return nil, fmt.Errorf("failed to create comment: %w", err)
 	}
 
-	if resp.StatusCode != http.StatusCreated {
-		return nil, fmt.Errorf("failed to create comment: %s", string(resp.Body))
+	comment, err := decodeAPIResponse[Comment](resp, http.StatusOK, http.StatusCreated)
+	if err != nil {
+		return nil, fmt.Errorf("failed to create comment: %w", err)
 	}
-
-	var comment Comment
-	if err := resp.DecodeJSON(&comment); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &comment, nil
 }
 
@@ -118,15 +145,10 @@ func (c *Client) Get(ctx context.Context, id string) (*Comment, error) {
 		return nil, ErrCommentNotFound
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to get comment: %s", string(resp.Body))
+	comment, err := decodeAPIResponse[Comment](resp, http.StatusOK)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get comment: %w", err)
 	}
-
-	var comment Comment
-	if err := resp.DecodeJSON(&comment); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &comment, nil
 }
 
@@ -150,15 +172,10 @@ func (c *Client) Update(ctx context.Context, id string, req UpdateCommentRequest
 		return nil, ErrUnauthorized
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to update comment: %s", string(resp.Body))
+	comment, err := decodeAPIResponse[Comment](resp, http.StatusOK)
+	if err != nil {
+		return nil, fmt.Errorf("failed to update comment: %w", err)
 	}
-
-	var comment Comment
-	if err := resp.DecodeJSON(&comment); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &comment, nil
 }
 
@@ -204,15 +221,10 @@ func (c *Client) List(ctx context.Context, req ListCommentsRequest) (*ListCommen
 		return nil, fmt.Errorf("failed to list comments: %w", err)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to list comments: %s", string(resp.Body))
+	response, err := decodeAPIResponse[ListCommentsResponse](resp, http.StatusOK)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list comments: %w", err)
 	}
-
-	var response ListCommentsResponse
-	if err := resp.DecodeJSON(&response); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &response, nil
 }
 
@@ -229,15 +241,10 @@ func (c *Client) GetReplies(ctx context.Context, parentID string, page, pageSize
 		return nil, fmt.Errorf("failed to get replies: %w", err)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to get replies: %s", string(resp.Body))
+	response, err := decodeAPIResponse[RepliesResponse](resp, http.StatusOK)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get replies: %w", err)
 	}
-
-	var response RepliesResponse
-	if err := resp.DecodeJSON(&response); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &response, nil
 }
 
@@ -254,15 +261,10 @@ func (c *Client) GetStats(ctx context.Context, tenantID, resourceType, resourceI
 		return nil, fmt.Errorf("failed to get stats: %w", err)
 	}
 
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("failed to get stats: %s", string(resp.Body))
+	stats, err := decodeAPIResponse[CommentStats](resp, http.StatusOK)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get stats: %w", err)
 	}
-
-	var stats CommentStats
-	if err := resp.DecodeJSON(&stats); err != nil {
-		return nil, fmt.Errorf("failed to parse response: %w", err)
-	}
-
 	return &stats, nil
 }
 
