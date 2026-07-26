@@ -18,18 +18,22 @@ import (
 
 // Client is the storage service client
 type Client struct {
-	baseURL    string
-	httpClient *http.Client
-	token      string
-	tenantID   string
+	baseURL         string
+	httpClient      *http.Client
+	token           string
+	tenantID        string
+	applicationCode string
+	language        string
 }
 
 // ClientConfig holds configuration for storage client
 type ClientConfig struct {
-	BaseURL  string
-	Token    string
-	TenantID string
-	Timeout  time.Duration
+	BaseURL         string
+	Token           string
+	TenantID        string
+	ApplicationCode string
+	Language        string
+	Timeout         time.Duration
 }
 
 // NewClient creates a new storage client
@@ -38,14 +42,20 @@ func NewClient(config ClientConfig) *Client {
 	if timeout == 0 {
 		timeout = 30 * time.Second
 	}
+	appCode := config.ApplicationCode
+	if appCode == "" {
+		appCode = "storage"
+	}
 
 	return &Client{
 		baseURL: strings.TrimSuffix(config.BaseURL, "/"),
 		httpClient: &http.Client{
 			Timeout: timeout,
 		},
-		token:    config.Token,
-		tenantID: config.TenantID,
+		token:           config.Token,
+		tenantID:        config.TenantID,
+		applicationCode: appCode,
+		language:        config.Language,
 	}
 }
 
@@ -59,7 +69,26 @@ func (c *Client) SetTenantID(tenantID string) {
 	c.tenantID = tenantID
 }
 
-// doRequest performs an HTTP request with auth headers
+// SetApplicationCode updates the application code header
+func (c *Client) SetApplicationCode(code string) {
+	c.applicationCode = code
+}
+
+// SetLanguage updates the language header
+func (c *Client) SetLanguage(lang string) {
+	c.language = lang
+}
+
+// RequestID is a context key for passing request ID
+type contextKey string
+
+const (
+	requestIDKey     contextKey = "x-request-id"
+	correlationIDKey contextKey = "x-correlation-id"
+	idempotencyKey   contextKey = "idempotency-key"
+)
+
+// doRequest performs an HTTP request with all required headers
 func (c *Client) doRequest(ctx context.Context, method, path string, body io.Reader, contentType string) (*http.Response, error) {
 	url := c.baseURL + path
 	req, err := http.NewRequestWithContext(ctx, method, url, body)
@@ -67,8 +96,38 @@ func (c *Client) doRequest(ctx context.Context, method, path string, body io.Rea
 		return nil, err
 	}
 
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("X-Tenant-ID", c.tenantID)
+	// Auth headers
+	if c.token != "" {
+		req.Header.Set("Authorization", "Bearer "+c.token)
+	}
+
+	// Tenant + application headers
+	if c.tenantID != "" {
+		req.Header.Set("X-Tenant-Id", c.tenantID)
+	}
+	if c.applicationCode != "" {
+		req.Header.Set("X-Application-Code", c.applicationCode)
+	}
+
+	// Language headers
+	if c.language != "" {
+		req.Header.Set("X-Language", c.language)
+		req.Header.Set("Accept-Language", c.language)
+	}
+
+	// Request/Correlation ID from context
+	if reqID, ok := ctx.Value(requestIDKey).(string); ok && reqID != "" {
+		req.Header.Set("X-Request-Id", reqID)
+	}
+	if corrID, ok := ctx.Value(correlationIDKey).(string); ok && corrID != "" {
+		req.Header.Set("X-Correlation-Id", corrID)
+	}
+
+	// Idempotency key from context
+	if idemKey, ok := ctx.Value(idempotencyKey).(string); ok && idemKey != "" {
+		req.Header.Set("Idempotency-Key", idemKey)
+	}
+
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
 	}
@@ -119,27 +178,67 @@ func (c *Client) parseError(resp *http.Response) error {
 	return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
 }
 
-// Types
+// UploadOptions holds optional parameters for file upload
+type UploadOptions struct {
+	FolderID   *uuid.UUID
+	Category   string
+	EntityType string
+	EntityID   *uuid.UUID
+	Visibility  string
+	Metadata   map[string]string
+}
 
-// FileInfo represents file metadata
+// ListFilesFilter holds filter parameters for listing files
+type ListFilesFilter struct {
+	FolderID        *uuid.UUID
+	ApplicationCode string
+	Name            string
+	MimeType        string
+	FileType        string
+	Category        string
+	EntityType      string
+	EntityID        *uuid.UUID
+	Visibility       string
+	Status          string
+	OwnerUserID     *uuid.UUID
+	UploadedBy      *uuid.UUID
+	Tags            []string
+	Page            int
+	PageSize        int
+	SortBy          string
+	SortOrder       string
+}
 type FileInfo struct {
 	ID              uuid.UUID              `json:"id"`
 	TenantID        uuid.UUID              `json:"tenant_id"`
+	ApplicationCode string                 `json:"application_code"`
 	FolderID        *uuid.UUID             `json:"folder_id,omitempty"`
 	Name            string                 `json:"name"`
 	OriginalName    string                 `json:"original_name"`
 	Path            string                 `json:"path"`
 	MimeType        string                 `json:"mime_type"`
+	Extension       string                 `json:"extension,omitempty"`
+	FileType        string                 `json:"file_type"`
 	Size            int64                  `json:"size"`
+	SizeFormatted   string                 `json:"size_formatted"`
 	Hash            string                 `json:"hash"`
 	StorageProvider string                 `json:"storage_provider"`
 	StorageKey      string                 `json:"storage_key"`
+	Visibility      string                 `json:"visibility"`
+	Category        string                 `json:"category,omitempty"`
+	EntityType      string                 `json:"entity_type,omitempty"`
+	EntityID        *uuid.UUID             `json:"entity_id,omitempty"`
+	Status          string                 `json:"status"`
+	OwnerUserID     *uuid.UUID             `json:"owner_user_id,omitempty"`
 	IsPublic        bool                   `json:"is_public"`
 	Version         int                    `json:"version"`
 	Downloads       int                    `json:"downloads"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
 	Tags            []string               `json:"tags,omitempty"`
-	CreatedBy       uuid.UUID              `json:"created_by"`
+	UploadedBy      uuid.UUID              `json:"uploaded_by"`
+	CreatedByUserID *uuid.UUID             `json:"created_by_user_id,omitempty"`
+	URL             string                 `json:"url,omitempty"`
+	ThumbnailURL    string                 `json:"thumbnail_url,omitempty"`
 	CreatedAt       time.Time              `json:"created_at"`
 	UpdatedAt       time.Time              `json:"updated_at"`
 }
@@ -235,6 +334,11 @@ type apiResponse[T any] struct {
 
 // Upload uploads a file from a reader
 func (c *Client) Upload(ctx context.Context, filename string, reader io.Reader, folderID *uuid.UUID) (*FileInfo, error) {
+	return c.UploadWithOptions(ctx, filename, reader, UploadOptions{FolderID: folderID})
+}
+
+// UploadWithOptions uploads a file with category, visibility, entity context
+func (c *Client) UploadWithOptions(ctx context.Context, filename string, reader io.Reader, opts UploadOptions) (*FileInfo, error) {
 	body := &bytes.Buffer{}
 	writer := multipart.NewWriter(body)
 
@@ -247,8 +351,20 @@ func (c *Client) Upload(ctx context.Context, filename string, reader io.Reader, 
 		return nil, fmt.Errorf("failed to copy file content: %w", err)
 	}
 
-	if folderID != nil {
-		_ = writer.WriteField("folder_id", folderID.String())
+	if opts.FolderID != nil {
+		_ = writer.WriteField("folder_id", opts.FolderID.String())
+	}
+	if opts.Category != "" {
+		_ = writer.WriteField("category", opts.Category)
+	}
+	if opts.EntityType != "" {
+		_ = writer.WriteField("entity_type", opts.EntityType)
+	}
+	if opts.EntityID != nil {
+		_ = writer.WriteField("entity_id", opts.EntityID.String())
+	}
+	if opts.Visibility != "" {
+		_ = writer.WriteField("visibility", opts.Visibility)
 	}
 
 	writer.Close()
@@ -415,17 +531,61 @@ func (c *Client) Delete(ctx context.Context, fileID uuid.UUID) error {
 
 // ListFiles lists files with optional filters
 func (c *Client) ListFiles(ctx context.Context, folderID *uuid.UUID, page, pageSize int) (*PaginatedResult[FileInfo], error) {
+	return c.ListFilesWithFilters(ctx, ListFilesFilter{
+		FolderID: folderID,
+		Page:     page,
+		PageSize: pageSize,
+	})
+}
+
+// ListFilesWithFilters lists files with comprehensive filters
+func (c *Client) ListFilesWithFilters(ctx context.Context, filter ListFilesFilter) (*PaginatedResult[FileInfo], error) {
 	path := "/api/v1/files"
 	var params []string
-	if folderID != nil {
-		params = append(params, "folder_id="+folderID.String())
+
+	if filter.FolderID != nil {
+		params = append(params, "folder_id="+filter.FolderID.String())
 	}
-	if page > 0 {
-		params = append(params, fmt.Sprintf("page=%d", page))
+	if filter.Name != "" {
+		params = append(params, "name="+filter.Name)
 	}
-	if pageSize > 0 {
-		params = append(params, fmt.Sprintf("page_size=%d", pageSize))
+	if filter.MimeType != "" {
+		params = append(params, "mime_type="+filter.MimeType)
 	}
+	if filter.FileType != "" {
+		params = append(params, "file_type="+filter.FileType)
+	}
+	if filter.Category != "" {
+		params = append(params, "category="+filter.Category)
+	}
+	if filter.EntityType != "" {
+		params = append(params, "entity_type="+filter.EntityType)
+	}
+	if filter.EntityID != nil {
+		params = append(params, "entity_id="+filter.EntityID.String())
+	}
+	if filter.Visibility != "" {
+		params = append(params, "visibility="+filter.Visibility)
+	}
+	if filter.Status != "" {
+		params = append(params, "status="+filter.Status)
+	}
+	if filter.ApplicationCode != "" {
+		params = append(params, "application_code="+filter.ApplicationCode)
+	}
+	if filter.Page > 0 {
+		params = append(params, fmt.Sprintf("page=%d", filter.Page))
+	}
+	if filter.PageSize > 0 {
+		params = append(params, fmt.Sprintf("page_size=%d", filter.PageSize))
+	}
+	if filter.SortBy != "" {
+		params = append(params, "sort_by="+filter.SortBy)
+	}
+	if filter.SortOrder != "" {
+		params = append(params, "sort_order="+filter.SortOrder)
+	}
+
 	if len(params) > 0 {
 		path += "?" + strings.Join(params, "&")
 	}

@@ -142,6 +142,19 @@ type CreateNotificationRequest struct {
 	Metadata       map[string]string
 	TemplateID     string
 	ScheduledAt    *time.Time
+
+	// Tenant context — required for tenant-scoped notifications.
+	// nil means global/system notification.
+	//
+	// TODO: proto (notifier.proto) does not yet have a tenant_id field.
+	// Setting TenantID here will NOT propagate via gRPC until the proto
+	// is updated and regenerated. For now, use the HTTP client path
+	// (http_client.go) which fully propagates X-Tenant-Id.
+	TenantID *string
+
+	// ApplicationCode identifies the calling service.
+	// TODO: same proto limitation as TenantID — not propagated via gRPC yet.
+	ApplicationCode string
 }
 
 // CreateNotification creates a new notification

@@ -6,7 +6,7 @@ toolchain go1.24.4
 
 require (
 	github.com/google/uuid v1.6.0
-	github.com/minisource/go-common v0.0.0-20260605164733-133659073f49
+	github.com/minisource/go-common v20260726-173500
 	google.golang.org/grpc v1.78.0
 	google.golang.org/protobuf v1.36.10
 )
