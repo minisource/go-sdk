@@ -8,7 +8,7 @@ require (
 	github.com/gofiber/fiber/v2 v2.52.6
 	github.com/golang-jwt/jwt/v5 v5.3.1
 	github.com/google/uuid v1.6.0
-	github.com/minisource/go-common v0.1.1
+	github.com/minisource/go-common v0.1.2
 	google.golang.org/grpc v1.78.0
 	google.golang.org/protobuf v1.36.10
 )

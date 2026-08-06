@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -88,6 +89,52 @@ type ServiceAuthResponse struct {
 	AccessToken string `json:"accessToken"`
 	ExpiresIn   int    `json:"expiresIn"`
 	TokenType   string `json:"tokenType"`
+}
+
+// ErrUserNotFound is returned when the requested user does not exist in the
+// Auth service directory.
+var ErrUserNotFound = errors.New("auth: user not found")
+
+// UserInfo is a safe subset of the Auth service's admin user DTO (the JSON
+// payload of GET /v1/admin/users/{id}). Sensitive fields (password hashes,
+// OTP, tokens, 2FA secrets) are never exposed by the Auth service and are
+// intentionally absent here.
+type UserInfo struct {
+	ID            string     `json:"id"`
+	TenantID      string     `json:"tenantId,omitempty"`
+	Email         string     `json:"email"`
+	Phone         string     `json:"phone,omitempty"`
+	Username      string     `json:"username"`
+	FirstName     string     `json:"firstName"`
+	LastName      string     `json:"lastName"`
+	Avatar        string     `json:"avatar,omitempty"`
+	EmailVerified bool       `json:"emailVerified"`
+	PhoneVerified bool       `json:"phoneVerified"`
+	IsActive      bool       `json:"isActive"`
+	IsSuperAdmin  bool       `json:"isSuperAdmin"`
+	Roles         []RoleInfo `json:"roles"`
+}
+
+// RoleInfo is a safe subset of the Auth service's role DTO.
+type RoleInfo struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	DisplayName string `json:"displayName,omitempty"`
+	Description string `json:"description,omitempty"`
+}
+
+// getUserOptions holds optional GetUser request settings.
+type getUserOptions struct {
+	tenantID string
+}
+
+// GetUserOption configures an optional GetUser request behavior.
+type GetUserOption func(*getUserOptions)
+
+// WithTenantID sets the X-Tenant-Id header forwarded to the Auth service,
+// scoping the lookup to the caller's tenant context.
+func WithTenantID(tenantID string) GetUserOption {
+	return func(o *getUserOptions) { o.tenantID = tenantID }
 }
 
 // TokenValidationResponse represents token validation response
@@ -186,6 +233,47 @@ func (c *Client) ValidateToken(ctx context.Context, token string) (*TokenValidat
 	})
 
 	return &validationResp, nil
+}
+
+// GetUser fetches a user by ID from the Auth service's admin directory
+// (GET /v1/admin/users/{id}).
+//
+// The admin users endpoint is protected by user-token authentication with an
+// admin role, so token must be the caller's raw JWT (without the "Bearer "
+// prefix) — it is forwarded as-is, mirroring ValidateToken. The service token
+// (client credentials) is NOT used here because the endpoint rejects it.
+//
+// Returns ErrUserNotFound when the user does not exist.
+func (c *Client) GetUser(ctx context.Context, token, userID string, opts ...GetUserOption) (*UserInfo, error) {
+	reqOpts := getUserOptions{}
+	for _, opt := range opts {
+		opt(&reqOpts)
+	}
+
+	headers := map[string]string{
+		"Authorization": "Bearer " + token,
+	}
+	if reqOpts.tenantID != "" {
+		headers["X-Tenant-Id"] = reqOpts.tenantID
+	}
+
+	resp, err := c.httpClient.Get(ctx, "/v1/admin/users/"+userID, headers)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get user: %w", err)
+	}
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var user UserInfo
+		if err := resp.DecodeJSON(&user); err != nil {
+			return nil, fmt.Errorf("failed to parse user response: %w", err)
+		}
+		return &user, nil
+	case http.StatusNotFound:
+		return nil, ErrUserNotFound
+	default:
+		return nil, fmt.Errorf("get user failed: HTTP %d: %s", resp.StatusCode, string(resp.Body))
+	}
 }
 
 // RoundTripper creates an http.RoundTripper that adds auth header

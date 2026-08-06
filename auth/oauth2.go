@@ -37,6 +37,11 @@ type OAuth2Config struct {
 	Logger logging.Logger
 }
 
+// Deprecated: OAuth2TokenSource is an OAuth2 form-encoded token source kept
+// for legacy callers. The real MiniSource Auth service exposes a JSON
+// POST /v1/service/auth contract — use auth.Client (NewClient) instead.
+// OAuth2TokenSource is unused by current MiniSource services.
+//
 // OAuth2TokenSource obtains and caches OAuth2 access tokens using the
 // client_credentials grant type. Safe for concurrent use.
 type OAuth2TokenSource struct {

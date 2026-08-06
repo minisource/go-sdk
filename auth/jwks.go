@@ -1,13 +1,13 @@
 package auth
 
 import (
+	"context"
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"math/big"
 	"net/http"
 	"strings"
@@ -15,7 +15,26 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/minisource/go-common/httpclient"
+	"github.com/minisource/go-common/logging"
 )
+
+// nopLogger is a silent logging.Logger used when no logger is configured.
+// Defined here (not in go-common) so jwks.go is self-sufficient against any
+// published go-common version — no nil-logger panic, no log-file writes.
+type nopLogger struct{}
+
+func (nopLogger) Init() {}
+func (nopLogger) Debug(logging.Category, logging.SubCategory, string, map[logging.ExtraKey]interface{}) {}
+func (nopLogger) Debugf(string, ...interface{}) {}
+func (nopLogger) Info(logging.Category, logging.SubCategory, string, map[logging.ExtraKey]interface{}) {}
+func (nopLogger) Infof(string, ...interface{}) {}
+func (nopLogger) Warn(logging.Category, logging.SubCategory, string, map[logging.ExtraKey]interface{}) {}
+func (nopLogger) Warnf(string, ...interface{}) {}
+func (nopLogger) Error(logging.Category, logging.SubCategory, string, map[logging.ExtraKey]interface{}) {}
+func (nopLogger) Errorf(string, ...interface{}) {}
+func (nopLogger) Fatal(logging.Category, logging.SubCategory, string, map[logging.ExtraKey]interface{}) {}
+func (nopLogger) Fatalf(string, ...interface{}) {}
 
 // ---------------------------------------------------------------------------
 // JWK / JWKS types
@@ -118,12 +137,15 @@ type JWKSValidatorConfig struct {
 
 // JWKSValidator validates RS256 JWT tokens by fetching the public key from
 // a remote JWKS endpoint and caching it locally.
+//
+// Uses go-common's httpclient (retry, logging, bounded timeouts) instead of a
+// hand-rolled http.Client.
 type JWKSValidator struct {
 	jwksURL       string
 	cache         *jwksCache
 	cacheTTL      time.Duration
 	refreshOnMiss bool
-	httpClient    *http.Client
+	httpClient    *httpclient.Client
 	issuer        string
 	audience      string
 }
@@ -141,9 +163,13 @@ func NewJWKSValidator(cfg JWKSValidatorConfig) *JWKSValidator {
 		cache:         &jwksCache{keys: make(map[string]*rsa.PublicKey)},
 		cacheTTL:      cfg.CacheTTL,
 		refreshOnMiss: cfg.RefreshOnMiss,
-		httpClient:    &http.Client{Timeout: cfg.HTTPTimeout},
-		issuer:        cfg.Issuer,
-		audience:      cfg.Audience,
+		httpClient: httpclient.NewClient(httpclient.Config{
+			ServiceName: "auth-service",
+			Timeout:     cfg.HTTPTimeout,
+			Logger:      nopLogger{},
+		}),
+		issuer:   cfg.Issuer,
+		audience: cfg.Audience,
 	}
 }
 
@@ -252,18 +278,15 @@ func (v *JWKSValidator) ValidateToken(tokenString string) (*ParsedTokenClaims, e
 }
 
 func (v *JWKSValidator) refresh() error {
-	resp, err := v.httpClient.Get(v.jwksURL)
+	resp, err := v.httpClient.Get(context.Background(), v.jwksURL, nil)
 	if err != nil {
 		return err
 	}
-	defer resp.Body.Close()
-
-	body, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return err
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("jwks: unexpected status %d", resp.StatusCode)
 	}
 	var jwks JWKSResponse
-	if err := json.Unmarshal(body, &jwks); err != nil {
+	if err := resp.DecodeJSON(&jwks); err != nil {
 		return err
 	}
 
@@ -385,9 +408,11 @@ func (c *introspectionCache) set(token string, claims *ParsedTokenClaims, ttl ti
 }
 
 // IntrospectionClient validates tokens by calling the Auth introspection endpoint.
+//
+// Uses go-common's httpclient instead of a hand-rolled http.Client.
 type IntrospectionClient struct {
 	introspectionURL string
-	httpClient       *http.Client
+	httpClient       *httpclient.Client
 	issuer           string
 	audience         string
 	cache            *introspectionCache
@@ -401,11 +426,15 @@ func NewIntrospectionClient(introspectionURL string, timeout time.Duration, issu
 	}
 	return &IntrospectionClient{
 		introspectionURL: introspectionURL,
-		httpClient:       &http.Client{Timeout: timeout},
-		issuer:           issuer,
-		audience:         audience,
-		cache:            &introspectionCache{entries: make(map[string]*introspectionEntry)},
-		cacheTTL:         5 * time.Minute,
+		httpClient: httpclient.NewClient(httpclient.Config{
+			ServiceName: "auth-service",
+			Timeout:     timeout,
+			Logger:      nopLogger{},
+		}),
+		issuer:   issuer,
+		audience: audience,
+		cache:    &introspectionCache{entries: make(map[string]*introspectionEntry)},
+		cacheTTL: 5 * time.Minute,
 	}
 }
 
@@ -455,20 +484,16 @@ func (ic *IntrospectionClient) ValidateToken(tokenString string) (*ParsedTokenCl
 
 func (ic *IntrospectionClient) callIntrospection(token string) (*IntrospectionResponse, error) {
 	body := map[string]string{"token": token, "token_type_hint": "access"}
-	b, _ := json.Marshal(body)
 
-	resp, err := ic.httpClient.Post(ic.introspectionURL, "application/json", strings.NewReader(string(b)))
+	resp, err := ic.httpClient.Post(context.Background(), ic.introspectionURL, body, nil)
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
-
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return nil, err
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("introspection: unexpected status %d", resp.StatusCode)
 	}
 	var intro IntrospectionResponse
-	if err := json.Unmarshal(raw, &intro); err != nil {
+	if err := resp.DecodeJSON(&intro); err != nil {
 		return nil, err
 	}
 	return &intro, nil
