@@ -224,6 +224,7 @@ message SendSMSRequest {
   string body = 3;  // Used as primary token if tokens map is empty
   string template = 4;  // Template name e.g., "verify", "orderPlaced", "paymentSuccess"
   map<string, string> tokens = 5;  // Token values: token, token2, token3, token10, token20
+  string subject = 6;  // Notification subject/title shown in the notifier UI
 }
 
 // Send SMS response

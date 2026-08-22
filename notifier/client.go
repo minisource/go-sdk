@@ -212,6 +212,11 @@ type SMSRequest struct {
 	Phone    string            // Recipient phone number (required)
 	Template string            // Template key (e.g., "verify", "welcome") - looked up in sms_templates table
 	Data     map[string]string // Data dictionary (e.g., {"code": "123456"})
+	Subject  string            // Notification subject/title shown in the notifier UI (optional)
+	Body     string            // Plain-text message (optional). Shown as the notification body in
+	// admin lists/details; for template-based sends it is the display text
+	// (the provider message is resolved by the notifier), for free-text sends
+	// it is the actual message text.
 }
 
 // SendSMSWithData sends SMS using template key and data dictionary
@@ -246,6 +251,8 @@ func (c *Client) SendSMSWithData(ctx context.Context, req *SMSRequest) (string, 
 	grpcReq := &pb.SendSMSRequest{
 		To:       req.Phone,
 		Template: req.Template,
+		Subject:  req.Subject,
+		Body:     req.Body,
 	}
 	
 	// Explicitly set the Tokens field by creating a new map and copying values

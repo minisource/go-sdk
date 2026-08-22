@@ -169,11 +169,18 @@ func (c *Client) doJSON(ctx context.Context, method, path string, reqBody, respB
 func (c *Client) parseError(resp *http.Response) error {
 	body, _ := io.ReadAll(resp.Body)
 	var errResp struct {
-		Success bool   `json:"success"`
-		Error   string `json:"error"`
+		Success    bool   `json:"success"`
+		ResultCode int    `json:"resultCode"`
+		Message    string `json:"message"`
+		Error      string `json:"error"`
 	}
-	if err := json.Unmarshal(body, &errResp); err == nil && errResp.Error != "" {
-		return fmt.Errorf("%s", errResp.Error)
+	if err := json.Unmarshal(body, &errResp); err == nil {
+		if errResp.Error != "" {
+			return fmt.Errorf("%s", errResp.Error)
+		}
+		if errResp.Message != "" {
+			return fmt.Errorf("%s", errResp.Message)
+		}
 	}
 	return fmt.Errorf("request failed with status %d: %s", resp.StatusCode, string(body))
 }
@@ -231,7 +238,7 @@ type FileInfo struct {
 	Status          string                 `json:"status"`
 	OwnerUserID     *uuid.UUID             `json:"owner_user_id,omitempty"`
 	IsPublic        bool                   `json:"is_public"`
-	Version         int                    `json:"version"`
+	Version         int                    `json:"version_number"`
 	Downloads       int                    `json:"downloads"`
 	Metadata        map[string]interface{} `json:"metadata,omitempty"`
 	Tags            []string               `json:"tags,omitempty"`
@@ -315,19 +322,22 @@ type ImageTransformOptions struct {
 }
 
 // Paginated results
+// Matches the storage backend envelope: result.data holds the items.
 type PaginatedResult[T any] struct {
-	Items      []T `json:"items"`
+	Data       []T `json:"data"`
 	Total      int `json:"total"`
 	Page       int `json:"page"`
 	PageSize   int `json:"page_size"`
 	TotalPages int `json:"total_pages"`
 }
 
-// API response wrapper
+// apiResponse matches go-common BaseHttpResponse envelope.
 type apiResponse[T any] struct {
-	Success bool   `json:"success"`
-	Data    T      `json:"data"`
-	Error   string `json:"error,omitempty"`
+	Result     T      `json:"result"`
+	Success    bool   `json:"success"`
+	ResultCode int    `json:"resultCode"`
+	Message    string `json:"message,omitempty"`
+	Error      any    `json:"error,omitempty"`
 }
 
 // File Operations
@@ -384,7 +394,7 @@ func (c *Client) UploadWithOptions(ctx context.Context, filename string, reader 
 		return nil, err
 	}
 
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // UploadFile uploads a file from path
@@ -409,7 +419,7 @@ func (c *Client) Get(ctx context.Context, fileID uuid.UUID) (*FileInfo, error) {
 	if err := c.doJSON(ctx, "GET", "/api/v1/files/"+fileID.String(), nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // Download downloads a file
@@ -503,7 +513,7 @@ func (c *Client) GetURL(ctx context.Context, fileID uuid.UUID, expiresIn int) (s
 	if err := c.doJSON(ctx, "GET", path, nil, &result); err != nil {
 		return "", err
 	}
-	return result.Data.URL, nil
+	return result.Result.URL, nil
 }
 
 // Update updates file metadata
@@ -512,7 +522,7 @@ func (c *Client) Update(ctx context.Context, fileID uuid.UUID, updates map[strin
 	if err := c.doJSON(ctx, "PATCH", "/api/v1/files/"+fileID.String(), updates, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // Delete deletes a file
@@ -594,7 +604,7 @@ func (c *Client) ListFilesWithFilters(ctx context.Context, filter ListFilesFilte
 	if err := c.doJSON(ctx, "GET", path, nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // CopyFile copies a file
@@ -608,7 +618,7 @@ func (c *Client) CopyFile(ctx context.Context, fileID uuid.UUID, name string, fo
 	if err := c.doJSON(ctx, "POST", "/api/v1/files/"+fileID.String()+"/copy", body, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // Folder Operations
@@ -627,7 +637,7 @@ func (c *Client) CreateFolder(ctx context.Context, name, description string, par
 	if err := c.doJSON(ctx, "POST", "/api/v1/folders", body, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // GetFolder retrieves folder metadata
@@ -636,7 +646,7 @@ func (c *Client) GetFolder(ctx context.Context, folderID uuid.UUID) (*FolderInfo
 	if err := c.doJSON(ctx, "GET", "/api/v1/folders/"+folderID.String(), nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // UpdateFolder updates folder metadata
@@ -645,7 +655,7 @@ func (c *Client) UpdateFolder(ctx context.Context, folderID uuid.UUID, updates m
 	if err := c.doJSON(ctx, "PATCH", "/api/v1/folders/"+folderID.String(), updates, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // DeleteFolder deletes a folder and its contents
@@ -682,7 +692,7 @@ func (c *Client) ListFolders(ctx context.Context, parentID *uuid.UUID, page, pag
 	if err := c.doJSON(ctx, "GET", path, nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // GetFolderTree gets folder tree structure
@@ -703,7 +713,7 @@ func (c *Client) GetFolderTree(ctx context.Context, parentID *uuid.UUID, depth i
 	if err := c.doJSON(ctx, "GET", path, nil, &result); err != nil {
 		return nil, err
 	}
-	return result.Data, nil
+	return result.Result, nil
 }
 
 // GetFolderContents gets folder contents (files and subfolders)
@@ -717,7 +727,7 @@ func (c *Client) GetFolderContents(ctx context.Context, folderID *uuid.UUID) (*F
 	if err := c.doJSON(ctx, "GET", path, nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // FolderContents represents folder contents response
@@ -743,7 +753,7 @@ func (c *Client) MoveFolder(ctx context.Context, folderID uuid.UUID, newParentID
 	if err := c.doJSON(ctx, "POST", "/api/v1/folders/"+folderID.String()+"/move", body, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // Share Operations
@@ -776,7 +786,7 @@ func (c *Client) CreateShare(ctx context.Context, fileID uuid.UUID, opts CreateS
 	if err := c.doJSON(ctx, "POST", "/api/v1/shares", body, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // GetShare gets share details
@@ -785,7 +795,7 @@ func (c *Client) GetShare(ctx context.Context, shareID uuid.UUID) (*ShareInfo, e
 	if err := c.doJSON(ctx, "GET", "/api/v1/shares/"+shareID.String(), nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // GetFileShares gets all shares for a file
@@ -794,7 +804,7 @@ func (c *Client) GetFileShares(ctx context.Context, fileID uuid.UUID) ([]ShareIn
 	if err := c.doJSON(ctx, "GET", "/api/v1/files/"+fileID.String()+"/shares", nil, &result); err != nil {
 		return nil, err
 	}
-	return result.Data, nil
+	return result.Result, nil
 }
 
 // DeleteShare deletes a share
@@ -839,7 +849,7 @@ func (c *Client) AccessPublicShare(ctx context.Context, token string) (*PublicSh
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // PublicShareInfo represents public share info
@@ -887,7 +897,7 @@ func (c *Client) CreateUploadSession(ctx context.Context, fileName, mimeType str
 	if err := c.doJSON(ctx, "POST", "/api/v1/uploads", body, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // GetUploadSession gets upload session status
@@ -896,7 +906,7 @@ func (c *Client) GetUploadSession(ctx context.Context, sessionID uuid.UUID) (*Up
 	if err := c.doJSON(ctx, "GET", "/api/v1/uploads/"+sessionID.String(), nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // UploadChunk uploads a single chunk
@@ -928,7 +938,7 @@ func (c *Client) UploadChunk(ctx context.Context, sessionID uuid.UUID, chunkInde
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // CompleteUpload completes a chunked upload
@@ -1007,7 +1017,7 @@ func (c *Client) GetStorageUsage(ctx context.Context) (*StorageUsage, error) {
 	if err := c.doJSON(ctx, "GET", "/api/v1/settings/usage", nil, &result); err != nil {
 		return nil, err
 	}
-	return &result.Data, nil
+	return &result.Result, nil
 }
 
 // Health checks the service health
@@ -1029,5 +1039,5 @@ func (c *Client) StorageHealth(ctx context.Context) (map[string]bool, error) {
 	if err := c.doJSON(ctx, "GET", "/health/storage", nil, &result); err != nil {
 		return nil, err
 	}
-	return result.Data, nil
+	return result.Result, nil
 }
